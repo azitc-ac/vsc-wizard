@@ -37,7 +37,7 @@ $dictPath = Join-Path $Repo 'modules\VscWizard.Strings.en.psd1'
 # Derselbe Loader wie im Wizard (Import-PowerShellDataFile scheitert ab 501 Einträgen).
 $dict = Import-VscStringTable -Path $dictPath
 if ($dict.Count -lt 400) { Write-Host "FEHLER: Übersetzungstabelle nur $($dict.Count) Einträge geladen" -ForegroundColor Red; exit 1 }
-# Der Weg des Wizards selbst: Sprache Englisch -> übersetzter Text (fiel bei >500 Einträgen still auf Deutsch zurück).
+# Der Weg des Wizards selbst: Sprache Englisch -> übersetzter Text (ohne den eigenen Loader fiele er bei >500 Einträgen still auf Deutsch zurück).
 Set-WizardLanguage -Language 'en'
 $probe = T 'Sicherheitsinformationen öffnen'
 Set-WizardLanguage -Language 'de'
@@ -53,7 +53,7 @@ $placeholder = @($keys.Keys | Where-Object { $dict.ContainsKey($_) } | Where-Obj
 
 # Unübersetzte deutsche Texte im GANZEN Oberflächen-Code (auch vor dem Modul-Import,
 # z.B. Splash): Zeichenketten mit deutschen Merkmalen, die weder in T/L noch im
-# Protokoll (Write-WizardLog) stehen. Fand z.B. den Splash-Untertitel.
+# Protokoll (Write-WizardLog) stehen (z.B. der Splash-Untertitel).
 $germanRe = '[äöüÄÖÜß]|\b(der|die|das|und|oder|nicht|wird|bitte|mit|für|auf|keine?|Starte|Weiter)\b|\b(Virtuell|Zertifikat|Smartcard|Karte|Antr[aä]g|Schl[üu]ssel|[Ee]rstell|abgebrochen|Fehler|wählen|laden|lesen|Einstellung|Zurück|Szenario|Schritt|Konto)'
 $skipCmds = @('T', 'L', 'Write-WizardLog', 'Write-Host', 'Write-Verbose', 'Join-Path', 'Get-Item', 'New-Object', 'Add-Type', 'Import-Module', 'Get-CimInstance', 'Set-Content', 'Get-Content', 'Select-String')
 $untranslated = New-Object System.Collections.Generic.List[string]

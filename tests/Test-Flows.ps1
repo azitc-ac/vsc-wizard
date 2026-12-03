@@ -188,9 +188,9 @@ function Show-VscPinChangeDialog { param($Reader, $Owner, [string]$PrefillCurren
 # Kartenerkennung für den Simple-Modus (Find-ProvisionedVsc): Name, einzige Karte, mehrdeutig.
 $fr = { param($n, $i) [pscustomobject]@{ FriendlyName = $n; PcscName = "Microsoft Virtual Smart Card $i"; InstanceId = "ROOT\SMARTCARDREADER\TEST$i" } }
 $exp = 'VSC-TESTPC'
-$r1 = Find-ProvisionedVsc -Readers @((& $fr 'VSC--alex' 1), (& $fr $exp 2), (& $fr 'GAVSC' 3)) -ExpectedName $exp
+$r1 = Find-ProvisionedVsc -Readers @((& $fr 'VSC--user1' 1), (& $fr $exp 2), (& $fr 'GAVSC' 3)) -ExpectedName $exp
 if (-not $r1 -or $r1.Reader.FriendlyName -ne $exp) { $global:Errors.Add("[Kartenerkennung] Provisionierte Karte unter mehreren nicht per Name gefunden") }
-$r2 = Find-ProvisionedVsc -Readers @((& $fr 'VSC--alex' 1), (& $fr 'GAVSC' 3)) -ExpectedName $exp
+$r2 = Find-ProvisionedVsc -Readers @((& $fr 'VSC--user1' 1), (& $fr 'GAVSC' 3)) -ExpectedName $exp
 if ($r2) { $global:Errors.Add("[Kartenerkennung] mehrdeutig, aber '$($r2.Reader.FriendlyName)' gewählt ($($r2.Reason))") }
 $r3 = Find-ProvisionedVsc -Readers @((& $fr 'Irgendwas' 1)) -ExpectedName $exp
 if (-not $r3) { $global:Errors.Add('[Kartenerkennung] einzige Karte nicht gewählt') }
@@ -218,7 +218,7 @@ foreach ($case in @(@{ S = 'Other'; E = $occOther; Enabled = $false }, @{ S = 'O
 }
 $script:SimpleCardState = $null
 # Startseite mit ECHTER Erkennung (ohne Vorbelegung): was immer gefunden wird, muss ein
-# Kartenleser sein. (Fand die Kollision $simpleCard-Panel == $script:SimpleCard.)
+# Kartenleser sein (deckt z.B. eine Namenskollision des Panels $simpleCard mit $script:SimpleCard auf).
 # Bewusst NICHT $script:SimpleCard leeren: der Test soll den echten Startzustand sehen.
 $script:SimpleCardResolved = $false
 Step 'Simple-Startseite (echte Erkennung)' { Show-SimpleStart }
@@ -267,7 +267,7 @@ $global:Log.Add('=== Einstellungen ===')
 $global:ClickInDialog = 'Wartenden EA-Antrag abrufen...'
 Step 'EA-Abruf ohne ID' { Show-SettingsDialog -Owner $form }
 
-# Fortsetzen-Dialog (Resume) mit simuliertem wartendem Antrag ohne ID (wie Antrag 932)
+# Fortsetzen-Dialog (Resume) mit simuliertem wartendem Antrag ohne ID
 $global:Log.Add('=== Resume ===')
 Save-WizardResumeState -State @{ Plan = 'A'; Stage = 'Pending'; RequestId = ''; CardName = 'VSC--jdoe'; PcscName = 'Microsoft Virtual Smart Card 2'; EnrollDir = "$env:TEMP\VscWizard\x" }
 $global:MsgAnswer = [System.Windows.Forms.DialogResult]::Yes
@@ -276,7 +276,7 @@ Step 'Resume (Ja)' { Invoke-WizardResume }
 # Wartender Antrag: 'Zertifikat anfordern' muss gesperrt sein (sonst zweiter Antrag mit neuem Schlüssel).
 if ($btnRequestCertA.Enabled) { $global:Errors.Add('[Resume] Zertifikat anfordern ist trotz wartendem Antrag aktiv') }
 if (-not (OwnVisible $btnRetrieveA)) { $global:Errors.Add('[Resume] Zertifikat abrufen ist nicht sichtbar') }
-# Was auf der CA zu tun ist, muss auch nach dem Fortsetzen dastehen (fehlte dort früher).
+# Was auf der CA zu tun ist, muss auch nach dem Fortsetzen dastehen.
 if ($lblCertResultA.Text -notmatch 'certutil -resubmit') { $global:Errors.Add("[Resume] Genehmigungs-Hinweis (certutil -resubmit) fehlt: '$($lblCertResultA.Text)'") }
 Step 'Abrufen ohne ID (InputBox leer)' { Click $btnRetrieveA }
 
@@ -286,12 +286,12 @@ $global:PU = @{ Result = $null; StartErr = $null; SubmitThrows = $false; Submitt
 function Submit-VscCardRequest { param([string]$Type = 'Create', [string]$RequestDir) if ($global:PU.SubmitThrows) { throw 'Zugriff verweigert' }; $global:PU.Submitted += $Type; return 'testreq' }
 function Start-VscCardService { param([string]$TaskName) return $global:PU.StartErr }
 function Read-VscCardResult { param([string]$Id, [string]$RequestDir) return $global:PU.Result }
-function Get-VirtualSmartCardReaders { @([pscustomobject]@{ FriendlyName = 'VSC-alex'; PcscName = 'Microsoft Virtual Smart Card 7'; InstanceId = 'ROOT\SMARTCARDREADER\0007'; Status = 'OK' }) }
+function Get-VirtualSmartCardReaders { @([pscustomobject]@{ FriendlyName = 'VSC-user1'; PcscName = 'Microsoft Virtual Smart Card 7'; InstanceId = 'ROOT\SMARTCARDREADER\0007'; Status = 'OK' }) }
 function Show-VscPinChangeDialog { param($Reader, $Owner, [string]$PrefillCurrentPin, [switch]$NumericOnly, [int]$MinNewLength = 4) $global:PinDialogArgs = @{ Prefill = $PrefillCurrentPin }; return $global:PinChangedAnswer }
-$okCard = @{ Status = 'Created'; CardName = 'VSC-alex'; PcscName = 'Microsoft Virtual Smart Card 7'; InstanceId = 'ROOT\SMARTCARDREADER\0007'; StartPin = '123456789012' }
+$okCard = @{ Status = 'Created'; CardName = 'VSC-user1'; PcscName = 'Microsoft Virtual Smart Card 7'; InstanceId = 'ROOT\SMARTCARDREADER\0007'; StartPin = '123456789012' }
 $cases = @(
     @{ N = 'angelegt + Start-PIN, PIN geändert'; R = $okCard; Pin = $true; WantPlan = $true; WantPinDialog = $true; WantReport = $true }
-    @{ N = 'vorhanden, PIN schon eigene'; R = @{ Status = 'Existing'; CardName = 'VSC-alex'; PcscName = 'Microsoft Virtual Smart Card 7'; InstanceId = 'ROOT\SMARTCARDREADER\0007'; StartPin = '' }; Pin = $true; WantPlan = $true; WantPinDialog = $false }
+    @{ N = 'vorhanden, PIN schon eigene'; R = @{ Status = 'Existing'; CardName = 'VSC-user1'; PcscName = 'Microsoft Virtual Smart Card 7'; InstanceId = 'ROOT\SMARTCARDREADER\0007'; StartPin = '' }; Pin = $true; WantPlan = $true; WantPinDialog = $false }
     @{ N = 'PIN-Änderung abgebrochen'; R = $okCard; Pin = $false; WantPlan = $false; WantPinDialog = $true; WantRetry = $true }
     @{ N = 'TPM voll'; R = @{ Status = 'Error'; Code = 'Limit'; Count = '10'; Max = '10' }; WantPlan = $false; WantRetry = $true; WantText = '10' }
     @{ N = 'TPM nicht bereit'; R = @{ Status = 'Error'; Code = 'TpmNotReady' }; WantPlan = $false; WantRetry = $true; WantText = 'TPM' }
@@ -301,7 +301,7 @@ $cases = @(
 )
 foreach ($c in $cases) {
     Reset-Run
-    $script:SimpleCardResolved = $true; $script:PerUserMode = $true; $script:SimpleCard = $null; $script:SimpleCardState = $null; $script:SimpleNotice = $null; $script:SimpleNewCardName = 'VSC-alex'
+    $script:SimpleCardResolved = $true; $script:PerUserMode = $true; $script:SimpleCard = $null; $script:SimpleCardState = $null; $script:SimpleNotice = $null; $script:SimpleNewCardName = 'VSC-user1'
     $global:PU.Result = $c.R; $global:PU.StartErr = $c.StartErr; $global:PU.SubmitThrows = [bool]$c.SubmitThrows; $global:PU.Submitted = @()
     $global:PinChangedAnswer = [bool]$c.Pin; $global:PinDialogArgs = $null
     if ($c.SubmitThrows) {
@@ -340,7 +340,7 @@ $script:PerUserMode = $false
 $global:Log.Add('=== Simple: Ende + eingerichtet ===')
 Reset-Run
 $script:SimpleCardResolved = $true; $script:PerUserMode = $true; $script:SimpleNotice = $null
-$script:SimpleCard = [pscustomobject]@{ FriendlyName = 'VSC-alex'; PcscName = 'Microsoft Virtual Smart Card 7'; InstanceId = 'ROOT\SMARTCARDREADER\0007' }
+$script:SimpleCard = [pscustomobject]@{ FriendlyName = 'VSC-user1'; PcscName = 'Microsoft Virtual Smart Card 7'; InstanceId = 'ROOT\SMARTCARDREADER\0007' }
 $script:SimpleCardState = [pscustomobject]@{ State = 'Own'; Entry = [pscustomobject]@{ Upn = 'me@contoso.com'; Subject = 'CN=me'; NotAfter = (Get-Date).AddYears(1) } }
 Step 'Simple eingerichtet' { Show-SimpleStart }
 if ((OwnVisible $btnSimpleStart) -or -not (OwnVisible $btnSimpleManage) -or -not (OwnVisible $btnSimpleClose)) { $global:Errors.Add('[Simple eingerichtet] erwartet nur "Smartcard verwalten" + "Schließen"') }
@@ -443,7 +443,7 @@ if ($script:PlanBCurrentStep -ne 2) { $global:Errors.Add("[YubiKey] Zurück aus 
 # Gegenprobe VSC: kein Link auf der CSR-Seite (dort ist der Direktweg ohnehin Standard)
 Step 'B fremd VSC: Verlängerung' { Enter-PlanBRenewal -Reader $card -TargetAccount 'jdoe@contoso.com'; $script:PlanB_Fallback = $true; Show-PlanBStep -Index 2 }
 if ((Test-OwnVisible $lnkTryRdpB)) { $global:Errors.Add('[YubiKey Gegenprobe] Link "direkt in der RDP-Sitzung" bei einer VSC sichtbar') }
-# Gegenprobe: eigenes Konto (kein Zielkonto) -> wie bisher CSR
+# Gegenprobe: eigenes Konto (kein Zielkonto) -> Standardweg CSR
 Reset-Run
 $script:TargetAccount = $null
 Step 'B eigen: Start' { Enter-Plan -Plan 'B'; Show-PlanBStep -Index 1 }
@@ -575,7 +575,7 @@ $before = $global:Msgs.Count
 $r = Select-ExistingVscReal
 if ($r) { $global:Errors.Add('[Andere Karten] ungeeignete Karte wurde ausgewählt') }
 if (-not @($global:Msgs | Select-Object -Skip $before | Where-Object { $_ -like '*Keine Smartcard vorhanden*Minidriver*' })) { $global:Errors.Add('[Andere Karten] keine Meldung mit Grund (kein Kartentreiber) bei nur ungeeigneter Karte') }
-# Gegenprobe: Einstellung aus -> bisherige VSC-Meldung
+# Gegenprobe: Einstellung aus -> reine VSC-Meldung
 $config['AllowPhysicalCards'] = 'False'
 function Get-SmartCardTargets { param($Config, [switch]$IncludeUnusable) @() }
 $before = $global:Msgs.Count
@@ -635,7 +635,7 @@ if (@($m | Where-Object { $_.Thumbprint -in 'AAAA', 'BBBB' -and $_.InStore -ne $
 $mB = $m | Where-Object Thumbprint -eq 'BBBB'
 if ($mB.Reader -ne $rd7 -or $mB.KeyContainerName -ne 'tq-b' -or -not $mB.IsSmartCard) { $global:Errors.Add('[Kartenzertifikate] Speicher-Zertifikat ohne Leser wurde nicht über die Karte zugeordnet') }
 if (@($m | Where-Object Thumbprint -eq 'EEEE').Count) { $global:Errors.Add('[Kartenzertifikate] Windows-Hello-Zertifikat als Smartcard-Zertifikat übernommen') }
-# Gegenprobe: ohne Kartenfunde bleibt alles wie bisher (kein Eintrag "nur auf der Karte", nichts zugeordnet).
+# Gegenprobe: ohne Kartenfunde bleibt der Speicherbestand unverändert (kein Eintrag "nur auf der Karte", nichts zugeordnet).
 $g = @(Merge-SmartCardCertificateSources -StoreEntries @($stA, $stB) -CardEntries @())
 if ($g.Count -ne 2 -or @($g | Where-Object { $_.InStore -ne $true }).Count -or ($g | Where-Object Thumbprint -eq 'BBBB').Reader) { $global:Errors.Add('[Kartenzertifikate Gegenprobe] ohne Kartenfunde verändert die Zusammenführung den Speicherbestand') }
 if ($stB.Reader) { $global:Errors.Add('[Kartenzertifikate] Eingabeobjekt verändert (Speicher-Eintrag B)') }
@@ -674,8 +674,8 @@ elseif (-not $global:InvRounds[0].Enabled -or -not $global:InvRounds[0].Hint -or
 elseif ($global:InvRounds[1].Enabled -or $global:InvRounds[1].Hint -or $global:InvRounds[1].Status -contains (T 'nicht im Speicher')) { $global:Errors.Add('[Kartenzertifikate Inventar Gegenprobe] nach der Übernahme noch als "nicht im Speicher" angeboten') }
 if (-not $global:ImportedRaw -or $global:ImportedRaw.Length -ne 3 -or $global:ImportedContainer -ne 'tq-d') { $global:Errors.Add('[Kartenzertifikate Inventar] Übernahme nicht mit Zertifikat/Container der Karte aufgerufen') }
 
-# Aufräumen: ein ÄLTERES Zertifikat nur auf der Karte wird mit angeboten (früher erst, nachdem
-# CertPropSvc es kopiert hatte); Gegenprobe nur mit dem Speicher-Zertifikat -> keine Abfrage.
+# Aufräumen: ein ÄLTERES Zertifikat nur auf der Karte wird mit angeboten (auch bevor
+# CertPropSvc es in den Speicher kopiert hat); Gegenprobe nur mit dem Speicher-Zertifikat -> keine Abfrage.
 $global:Log.Add('=== Kartenzertifikate: Aufräumen ===')
 $cdOld = [pscustomobject]@{ Reader = $rd7; Container = 'tq-old'; Thumbprint = 'CCCC'; Subject = 'CN=alt'; Upn = $null; NotBefore = (Get-Date).AddDays(-400); NotAfter = (Get-Date).AddDays(-35); RawData = [byte[]](9) }
 $cleanupCerts = Merge-SmartCardCertificateSources -StoreEntries @($stA) -CardEntries @($cdOld)
