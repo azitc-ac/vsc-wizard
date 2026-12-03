@@ -63,7 +63,7 @@ bestätigt, jederzeit frei änderbar):
       unabhängig vom Domänen-Status. Die Übernahme des fertigen
       Zertifikats passiert danach wieder hier im eigenen Konto.
   Für mehrere Admin-Konten wird der Ablauf entsprechend mehrfach durchlaufen
-  (je eine eigene virtülle Smartcard pro Konto).
+  (je eine eigene virtuelle Smartcard pro Konto).
 
 ## Schnellstart für Admins
 
@@ -125,11 +125,10 @@ genutzt wird: Wird `VscWizard.bat` aus einer pwsh-Umgebung heraus gestartet
 Umgebung geerbt hat), steht pwsh's Modulpfad in `$env:PSModulePath` vor dem
 nativen Windows-PowerShell-5.1-Pfad. Windows PowerShell 5.1 lädt dann beim
 Autoloading eingebauter Module fälschlich die PowerShell-7-Variante. Betroffen
-waren `Microsoft.PowerShell.Utility` (ohne `Import-PowerShellDataFile` - die
-gespeicherte `config.psd1` wurde dadurch bei jedem Start ignoriert) und
+sind `Microsoft.PowerShell.Utility` (ohne `Import-PowerShellDataFile` würde die
+gespeicherte `config.psd1` bei jedem Start ignoriert) und
 `Microsoft.PowerShell.Security` (die Variante registriert das `Cert:`-Laufwerk
-nicht - das Smartcard-Inventar zeigte dadurch trotz vorhandener Zertifikate
-nichts an). `VscWizard.Core.psm1` erzwingt deshalb beim Laden explizit die
+nicht - das Smartcard-Inventar bliebe trotz vorhandener Zertifikate leer). `VscWizard.Core.psm1` erzwingt deshalb beim Laden explizit die
 nativen Module über ihren vollen Pfad (siehe Kommentar dort) - auch im
 Kindprozess, der die CNG-Schlüsselinfos ermittelt.
 
@@ -382,7 +381,7 @@ UPN-Domäne vor (Achtung: kann vom tatsächlichen AD-DNS-Namen abweichen,
 falls ein eigener UPN-Suffix konfiguriert ist - im Zweifel einen konkreten
 Domain-Controller-Namen eintragen, z.B. `dc01.contoso.local`).
 
-## Manüller Testplan
+## Empfohlene Prüfung vor dem Einsatz
 
 Da für diese Automatisierung ein echtes Windows-System mit TPM, AD und einer
 erreichbaren Zertifizierungsstelle nötig ist, gibt es keine automatisierten
@@ -468,10 +467,9 @@ gelöscht.
   Authentifizierung zur CA, aber NICHT die Enroll-Berechtigung auf dem konkreten
   Template - die zeigt sich erst beim eigentlichen Submit. Der Check ist auf
   echter Hardware ebenfalls noch nicht verifiziert.
-- Das Löschen virtueller Smartcards läuft weiterhin über `tpmvscmgr destroy`
-  statt über die COM-API: `DestroyVirtualSmartCard` lieferte auf der
-  Testhardware S_OK, entfernte die Karte aber nicht (Verhalten ungeklärt,
-  möglicherweise verzögerte Entfernung) - `tpmvscmgr` verhält sich korrekt.
+- Das Löschen virtueller Smartcards läuft über `tpmvscmgr destroy`, nicht
+  über die COM-Methode `DestroyVirtualSmartCard`, weil nur `tpmvscmgr` die
+  Karte zuverlässig entfernt.
 - Die PIN-Mindestlänge von 6 setzt `ITpmVirtualSmartCardManager2` voraus;
   ohne diese Schnittstelle greift automatisch die Basis-API mit Minimum 8
   (der PIN-Dialog zeigt die jeweils geltende Grenze an).

@@ -5,12 +5,6 @@ manuell machst **[Du]** und wo ein Faehigkeits-Check entscheidet **[Pruefung]**.
 Dieses Runbook ist zugleich die fachliche Vorlage fuer die szenariobasierte
 Oberflaeche (siehe README, Abschnitt "Startseite").
 
-> **Status:** Die Engine (VSC-Erstellung, CSR, Submit, EOBO, Direkt-Einreichungs-
-> pruefung) ist implementiert. Die **szenariobasierte Startseite**, der
-> **headless-Submit (`-NoGui`)** und **`build.ps1`** sind in diesem Runbook
-> spezifiziert und noch umzusetzen - sie sind hier als Soll beschrieben und
-> entsprechend markiert.
-
 ---
 
 ## Grundprinzip: Faehigkeit, nicht Domain-Join
@@ -24,8 +18,8 @@ Ob direkt bei der CA eingereicht werden kann, haengt **nicht** am Maschinen-Stat
 
 Der Button **"Direkt-Einreichung pruefen"** misst das und waehlt den Weg:
 
-- **geht** -> direkt einreichen (frueher "Plan A"),
-- **geht nicht** -> CA-Schritt delegieren (frueher "Plan B": Einreichung als
+- **geht** -> direkt einreichen ("Plan A"),
+- **geht nicht** -> CA-Schritt delegieren ("Plan B": Einreichung als
   Zielkonto auf einem CA-nahen Host, danach Uebernahme lokal).
 
 Ein DJ-Client kann off-net scheitern; ein EJ-Client mit funktionierendem Cloud
@@ -36,7 +30,7 @@ Kerberos Trust + korrektem On-Prem-DNS kann direkt einreichen.
 | Ort | Oberflaeche |
 |---|---|
 | Deine Workstation (Full Desktop, Win10/11) | **GUI** (WinForms) - der Szenario-Wizard |
-| CA-naher Einreich-/Sprung-Host, **Server Core** | **Konsole/headless** - `VscWizard.Submit.ps1 -NoGui` (kein WinForms auf Server Core) |
+| CA-naher Einreich-/Sprung-Host, **Server Core** | **Konsole** - `certreq -submit` direkt (der Einreichungshelfer braucht WinForms) |
 
 Grund: Server Core hat kein verlaessliches GUI-Subsystem; PowerShell auf der
 Konsole laeuft dort aber einwandfrei. Details siehe Abschnitt
@@ -60,8 +54,8 @@ oder per **Plan B / Bootstrap** (Einreichung ALS das Zielkonto per RDP; bei
 Erstausstellung ggf. einmalig Passwort-Anmeldung erlauben).
 
 **Neue oder bestehende VSC:** Der Wizard fragt, ob eine neue VSC erstellt oder eine
-vorhandene als Schluesseltraeger verwendet werden soll (letzteres ersetzt das
-fruehere "Erneuern"). Die Identitaet kommt IMMER aus dem angegebenen Zielkonto,
+vorhandene als Schluesseltraeger verwendet werden soll (letzteres deckt auch das
+"Erneuern" ab). Die Identitaet kommt IMMER aus dem angegebenen Zielkonto,
 nicht aus der Karte.
 
 **Voraussetzungen:** bereites TPM (fuer eine neue VSC); erreichbare CA (direkt oder
@@ -78,9 +72,8 @@ Passwort-Anmeldung zu stellen.
 **Guardrails:** Ein Bootstrap-Passwort ist einmalig; danach Konto wieder SC-only.
 Das EA-Zertifikat ist admin-aequivalent (ESC3, siehe Szenario 05).
 
-**Warum kein eigenes "Erneuern" mehr:** Es findet ohnehin keine echte Verlaengerung
-statt (jeder Antrag ist eine Neuausstellung mit neuem Schluessel). Daher ist
-"bestehende VSC verwenden" nur eine Option innerhalb der Konto-Szenarien 01-03. Eine
+**Verlaengern:** Jeder Antrag ist eine Neuausstellung mit neuem Schluessel. Zum
+Verlaengern in einem der Konto-Szenarien 01-03 "bestehende VSC verwenden" waehlen. Eine
 VSC laeuft nie ab - nur das Zertifikat darauf; "bestehende verwenden" funktioniert
 also auch bei bereits abgelaufenem Zertifikat.
 
@@ -181,19 +174,19 @@ den Smartcard-Logon des Zielkontos.
 
 ---
 
-## Plan-B-Submit auf Server Core (headless) [geplant]
+## Plan-B-Submit auf Server Core
 
-Wenn der Einreich-/Sprung-Host **Server Core** ist, laeuft dort **keine GUI**. Der
-Einreichungsschritt erfolgt dann ueber den headless-Modus des Submit-Helfers:
+Wenn der Einreich-/Sprung-Host **Server Core** ist, laeuft dort **keine GUI** und damit
+auch nicht der Einreichungshelfer. Der Einreichungsschritt erfolgt dann direkt mit
+`certreq` auf der Konsole, angemeldet als das (Ziel-)Konto:
 
 ```
-VscWizard.Submit.ps1 -NoGui -CAConfig "<Server\CA-Name>" -Template "<TemplateName>" -CsrPath "<Pfad\request.csr>" [-OutputDirectory "<Pfad>"]
+certreq -submit -config "<Server\CA-Name>" -attrib "CertificateTemplate:<TemplateName>" "<Pfad\request.csr>" "<Pfad\cert.cer>"
 ```
 
-- Laeuft rein auf der Konsole (kein WinForms), damit Server-Core-tauglich.
-- Fuehrt `certreq -submit` als das angemeldete (Ziel-)Konto aus und legt die
-  `.cer` ab; die Uebernahme auf die VSC passiert wieder auf der Workstation.
-- Full-Desktop-Hosts nutzen weiterhin die GUI-Variante des Helfers.
+- Die `.cer` zurueck auf die Workstation bringen; die Uebernahme auf die VSC passiert
+  dort (Plan B, Schritt "Zertifikat abschliessen").
+- Full-Desktop-Hosts nutzen den Einreichungshelfer mit GUI.
 
 ---
 
@@ -256,8 +249,8 @@ elevierter Prozess wuerde z.B. den falschen Zertifikatsspeicher sehen.
 
 ### Server Core
 
-Bekommt **nicht** die GUI-Exe, sondern die schlanke `VscWizard.Submit.ps1`
-(Konsole/`-NoGui`).
+Bekommt **keine** der Exe-Dateien (beide brauchen WinForms); dort `certreq -submit`
+direkt verwenden (siehe "Plan-B-Submit auf Server Core").
 
 ---
 
