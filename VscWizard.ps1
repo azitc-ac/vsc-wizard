@@ -21,7 +21,7 @@
 #Requires -Version 5.1
 
 # Automatisierungs-/Rollout-Schalter (siehe docs/intune-rollout.md). Ohne Schalter
-# startet der normale interaktive Wizard - das Verhalten ist unverändert.
+# startet der normale interaktive Wizard.
 param(
     [switch]$Provision,   # nur VSC anlegen (Systemkontext / Intune-App 1), KEINE GUI
     [switch]$Silent,      # zusammen mit -Provision: bewusst ohne Fenster (Default für Provision)
@@ -64,7 +64,7 @@ if (-not $script:BaseDir) { $script:BaseDir = (Get-Location).Path }
 # nicht betroffen - deren msclmd.dll lädt auch unter Emulation.) Deshalb startet die EXE auf
 # ARM64 das daneben liegende VscWizard.ps1 in einer NATIVEN ARM64-PowerShell (ohne Konsole)
 # und reicht deren Exitcode durch. Nicht bei erzwungener Ausführungsrichtlinie (GPO), und
-# nur einmal (VSCWIZARD_NATIVE). Klappt der Start nicht, läuft es wie bisher weiter.
+# nur einmal (VSCWIZARD_NATIVE). Klappt der Start nicht, läuft es emuliert weiter.
 function Invoke-VscNativeArm64Relaunch {
     if ($env:VSCWIZARD_NATIVE -or $env:VSCWIZARD_NO_NATIVE) { return $null }
     $self = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
@@ -249,7 +249,7 @@ function Update-Splash {
         $p = [Math]::Min(100, [Math]::Max(0, $Percent))
         $b = $script:SplashBar
         # Der Standard-Progressbar ANIMIERT das Hochzaehlen (die Fuellung kriecht dem
-        # Zielwert langsam hinterher) - dadurch wirkte es "haengt bei 40, dann zack 100".
+        # Zielwert langsam hinterher) - die Anzeige hinkt sonst dem echten Stand hinterher.
         # Trick: kurz auf p+1 (bzw. p) und dann exakt auf p; das VERRINGERN laeuft ohne
         # Animation und snappt die Anzeige sofort auf den echten Wert.
         if ($p -lt 100) { $b.Value = $p + 1 } else { $b.Value = $p }
@@ -274,7 +274,7 @@ Update-Splash -Text (L 'Kernmodul laden...' 'Loading core module...') -Percent 2
 # ihr Kernmodul als .psm1 nach - unter der Windows-Standardrichtlinie "Restricted"
 # (frische Clients) wird das sonst blockiert. Über die Umgebungsvariable gilt das auch für
 # Start-Job-Hintergrundaufträge und Kindprozesse. Systemweit ändert sich nichts.
-# (Unter Intune/PSADT fiel es nicht auf: dort erben Kindprozesse bereits "Bypass".)
+# (Unter Intune/PSADT erben Kindprozesse bereits "Bypass".)
 $env:PSExecutionPolicyPreference = 'Bypass'
 $script:ModulePath = Join-Path $script:BaseDir 'modules\VscWizard.Core.psm1'
 if (-not (Test-Path $script:ModulePath)) {
@@ -363,7 +363,7 @@ if ($Provision) {
 # Per-Benutzer-Karten (Variante 2): fensterlose Modi für Intune und die SYSTEM-Aufgabe.
 # Von Hand gestartet (Admin, nicht SYSTEM/Intune, ohne -Silent): sichtbare Rückmeldung -
 # ohne Rechte per UAC neu starten, am Ende eine Meldung mit Ergebnis. Unter Intune
-# (SYSTEM) bleibt es still wie bisher.
+# (SYSTEM) bleibt es still.
 function Invoke-VscServiceSetup {
     $mode = if ($Install) { '-Install' } else { '-Uninstall' }
     $interactive = -not $Silent -and -not ([Security.Principal.WindowsIdentity]::GetCurrent().IsSystem)
@@ -743,7 +743,7 @@ function Set-PlanATemplateForMode {
 
 #region MAIN FORM
 
-# --- Gestaltung (Redesign 2026-09): eine Palette, wenige Helfer -------------------
+# --- Gestaltung: eine Palette, wenige Helfer ---------------------------------------
 # Alle Farben/Schriften an EINER Stelle - Controls greifen nur über $script:UI bzw.
 # die Helfer darauf zu, damit das Erscheinungsbild konsistent bleibt.
 function New-UiColor([int]$R, [int]$G, [int]$B) { [System.Drawing.Color]::FromArgb($R, $G, $B) }
@@ -889,7 +889,7 @@ public static class VscTaskbarId {
 
 $form = New-Object System.Windows.Forms.Form
 if ($script:AppIcon) { $form.Icon = $script:AppIcon }
-# Nativer ARM64-Neustart: das Fenster gehört dann zu powershell.exe - Windows gruppierte es in
+# Nativer ARM64-Neustart: das Fenster gehört dann zu powershell.exe - Windows gruppiert es sonst in
 # der Taskleiste unter PowerShell (mit dessen Symbol). Eigene App-Kennung + Symbol der EXE fürs
 # Fenster setzen, dann zeigt die Taskleiste das VSC-Symbol.
 if ($env:VSCWIZARD_ICONEXE) {
@@ -932,10 +932,10 @@ $mainArea.BringToFront()
 # Zwei Signale: (1) der OS-Wartecursor via Application.UseWaitCursor - die drehende
 # Scheibe wird vom BETRIEBSSYSTEM animiert, auch wenn unser Thread blockiert; (2) ein
 # sichtbarer gelber Hinweis mit Klartext, was gerade laeuft.
-# Kompakte, fast quadratische Karte MITTIG über dem Inhaltsbereich (vorher ein breiter
-# Streifen oben, der z.B. den Karten-Hinweis "Microsoft Virtual Smart Card N" verdeckte):
-# große Sanduhr oben, darunter der Text mit Zeilenumbruch. Name $script:BusyLabel
-# historisch (jetzt ein Panel).
+# Kompakte, fast quadratische Karte MITTIG über dem Inhaltsbereich, damit sie keine
+# Hinweise am oberen Rand verdeckt (z.B. "Microsoft Virtual Smart Card N"):
+# große Sanduhr oben, darunter der Text mit Zeilenumbruch. $script:BusyLabel ist
+# trotz des Namens ein Panel.
 $script:BusyLabel = New-Object System.Windows.Forms.Panel
 $script:BusyLabel.Size = New-Object System.Drawing.Size(280, 140)
 # Zurückhaltend (weiß, dezenter Rahmen) - mittig ist sie ohnehin gut sichtbar.
@@ -980,7 +980,7 @@ function Set-Busy {
         $script:BusyLabel.Visible = $true
         $script:BusyLabel.BringToFront()
     }
-    # Refresh zeichnet das Banner synchron - bewusst KEIN Application.DoEvents(): seit die
+    # Refresh zeichnet das Banner synchron - bewusst KEIN Application.DoEvents(): da die
     # Kernfunktionen über den Busy-Hook bei jedem externen Aufruf hierher kommen, würde
     # DoEvents zwischengepufferte Klicks MITTEN in einer laufenden Aktion ausführen
     # (z.B. Doppelklick auf "Zertifikat abrufen" -> verschachtelt zweimal installieren).
@@ -1015,8 +1015,7 @@ function Invoke-Busy {
 function Get-AppVersion {
     # Die Version REIST MIT DEM REPO: sie wird aus der GIT-Historie abgeleitet
     # (Anzahl Commits = hochzaehlende Build-Nummer). KEIN lokaler Hook noetig - das
-    # funktioniert in jedem Checkout und auf jedem Rechner gleich (auch in der
-    # Windows-Claude-Session). Reihenfolge:
+    # funktioniert in jedem Checkout und auf jedem Rechner gleich. Reihenfolge:
     #   1) live aus git, wenn das Skript in einem Checkout laeuft (Dev via VscWizard.ps1)
     #   2) version.txt neben Skript/EXE (von build.ps1 aus git erzeugt - fuer die EXE)
     #   3) Fallback
@@ -1182,7 +1181,7 @@ function Switch-WizardLanguage {
     # Neu starten: als PS2EXE-Exe dieselbe Exe, sonst das Skript über powershell.exe.
     $exe = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
     $env:VSCWIZARD_UILANG = $null
-    # Simple-Modus beibehalten (sonst landete der Benutzer nach dem Wechsel im vollen Wizard).
+    # Simple-Modus beibehalten (sonst landet der Benutzer nach dem Wechsel im vollen Wizard).
     $modeArgs = @(); if ($script:SimpleMode) { $modeArgs = @('-Simple') }
     if ($exe -notmatch '\\(powershell|pwsh)\.exe$') {
         if ($modeArgs) { Start-Process -FilePath $exe -ArgumentList $modeArgs } else { Start-Process -FilePath $exe }
@@ -1278,8 +1277,7 @@ function Update-DeviceInfo {
     $pnlDevice.ResumeLayout()
 }
 
-# Seitentitel oben im Arbeitsbereich (vorher: "Schritt n von m: ..." in der Kopfleiste -
-# die Schrittposition zeigt jetzt die Seitenleiste).
+# Seitentitel oben im Arbeitsbereich (die Schrittposition zeigt die Seitenleiste).
 $pnlHeader = New-Object System.Windows.Forms.Panel
 $pnlHeader.Dock = 'Top'; $pnlHeader.Height = 70
 $pnlHeader.Padding = New-Object System.Windows.Forms.Padding(40, 26, 40, 0)
@@ -1332,7 +1330,7 @@ $pnlFooter.Controls.Add($btnBackShared)
 $btnBackShared.Add_EnabledChanged({ $btnBackShared.Visible = $btnBackShared.Enabled })
 
 # Rechtsbündig bei jedem Layout positionieren (kein Anchor: der merkt sich die
-# Startbreite des noch nicht angezeigten Panels - siehe $scnHeader).
+# Startbreite des noch nicht angezeigten Panels).
 $pnlFooter.Add_Layout({
     $btnNextShared.Location = New-Object System.Drawing.Point(($pnlFooter.ClientSize.Width - 40 - $btnNextShared.Width), 13)
     $btnBackShared.Location = New-Object System.Drawing.Point(($btnNextShared.Left - 10 - $btnBackShared.Width), 13)
@@ -1543,7 +1541,7 @@ function Show-ModeSelectStep {
     Update-ModeSelectPlanChoice
     $lblGlobalStep.Text = (T 'Konto & Weg')
     Update-Stepper -Labels @((T 'Szenario'), (T 'Konto & Weg')) -Current 1
-    # Zurück führt jetzt auf die Szenario-Auswahl (Schritt 1).
+    # Zurück führt auf die Szenario-Auswahl (Schritt 1).
     $btnBackShared.Enabled = $true
     $btnNextShared.Enabled = $true
 }
@@ -1575,7 +1573,7 @@ function Invoke-ModeSelectNextClick {
 #endregion
 
 # ============================================================================
-#region SCHRITT 1: SZENARIO-AUSWAHL (neue Startseite, routet in die bestehenden Abläufe)
+#region SCHRITT 1: SZENARIO-AUSWAHL (Startseite, routet in die Abläufe Plan A/B)
 # ============================================================================
 
 
@@ -1638,7 +1636,7 @@ $pnlScenario.Dock = 'Fill'
 $pnlScenario.Visible = $false
 $pnlContentArea.Controls.Add($pnlScenario)
 
-# Startseite (Redesign): EINE Spalte mit Karten statt Liste + Detailbereich. Die
+# Startseite: EINE Spalte mit Karten. Die
 # gewählte Karte klappt auf (Ablauf + Warnhinweis); nicht mögliche Szenarien zeigen
 # ihre Begründung direkt in der Karte. Gruppen: "Smartcard ausstellen" und "Werkzeuge".
 $scnScroll = New-Object System.Windows.Forms.Panel
@@ -1656,7 +1654,7 @@ $lblScnSub = New-Object System.Windows.Forms.Label
 $lblScnSub.Text = (T 'Wähle, für wen die Smartcard ist - der Wizard richtet Karte, Antrag und Einreichungsweg passend ein.')
 $lblScnSub.AutoSize = $true; $lblScnSub.Font = New-UiFont 10; $lblScnSub.ForeColor = $script:UI.Muted
 $lblScnSub.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 14)
-# Nur noch für "Bitte ein Szenario auswählen." (Begründungen stehen in den Karten).
+# Nur für "Bitte ein Szenario auswählen." (Begründungen stehen in den Karten).
 $lblScnValidation = New-Object System.Windows.Forms.Label
 $lblScnValidation.AutoSize = $true; $lblScnValidation.Font = New-UiFont 9.5; $lblScnValidation.ForeColor = $script:UI.Danger
 $lblScnValidation.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 14); $lblScnValidation.Visible = $false
@@ -1862,7 +1860,7 @@ function Select-ScenarioById {
 }
 
 function Update-ScenarioRowColors {
-    # Name historisch (früher Zeilenfarben): alle Karten an Auswahl/Verfügbarkeit angleichen.
+    # Alle Karten an Auswahl/Verfügbarkeit angleichen.
     $scnStack.SuspendLayout()
     foreach ($c in $script:ScnCards.Values) { Update-ScenarioCard -Card $c }
     $scnStack.ResumeLayout()
@@ -1921,7 +1919,7 @@ function Update-ScenarioAvailability {
     }
     Update-ScenarioRowColors
 
-    # Seitenleiste "Dieses Gerät" (kompakt, ersetzt die frühere lange Umgebungszeile).
+    # Seitenleiste "Dieses Gerät" (kompakte Übersicht der Umgebungserkennung).
     Update-DeviceInfo -Pairs @(
         [pscustomobject]@{ K = (T 'Anmeldung'); V = "$($caps.JoinMode)" }
         [pscustomobject]@{ K = (T 'TPM'); V = $(if ($caps.TpmPresent) { if ($caps.TpmReady) { (T 'bereit') } else { (T 'nicht bereit') } } else { (T 'keins') }) }
@@ -2393,7 +2391,7 @@ function Enter-PlanBRenewal {
     $script:PlanB_CardName = $Reader.FriendlyName
     $script:PlanB_PcscName = $Reader.PcscName
     $script:PlanB_CsrPath = $null
-    $script:PlanB_CertIssued = $false   # vorher fehlte das: Zustand des vorigen Durchlaufs
+    $script:PlanB_CertIssued = $false   # Zustand eines vorigen Durchlaufs zurücksetzen
     Reset-PlanBSubmitUi
     Reset-PlanBRdpUi
     $script:PlanB_RenewMode = $true
@@ -2402,7 +2400,7 @@ function Enter-PlanBRenewal {
     $pnlModeSelect.Visible = $false
     $script:ActivePlan = 'B'
     $tabPlanB.Visible = $true
-    # Fremdes Konto: Direktweg (RDP) zuerst, sonst wie bisher die CSR.
+    # Fremdes Konto: Direktweg (RDP) zuerst, sonst die CSR.
     Show-PlanBStep -Index $(if (Test-PlanBDirect) { 6 } else { 2 })
 }
 
@@ -2474,14 +2472,14 @@ function Invoke-RenewalCleanup {
     # und bietet an, die älteren auf DERSELBEN Karte zu entfernen - damit "Verlängern"
     # effektiv ein Ersetzen wird.
     #
-    # WICHTIG (das war der stille Aussteiger): früher wurde zusätzlich nach dem KONTO
-    # gefiltert (UPN/Subject aus Get-EnrollmentIdentity). Bei Fremdkonto-Verlängerung
-    # baut die CA aber aus dem AD (Build-from-AD): das ausgestellte Zertifikat trägt die
-    # AD-UPN (z.B. adm-t1@contoso.com), NICHT den beim Antrag genutzten Term
-    # (adm-t1@contoso.local). Der UPN-Vergleich schlug fehl -> nichts gefunden -> keine
-    # Abfrage. Deshalb jetzt KARTEN-bezogen (Reader), ohne fragilen Konto-Term. Die zu
-    # entfernenden Zertifikate werden im Dialog explizit aufgelistet - der Nutzer
-    # entscheidet. $UpnOrTerm bleibt nur fuer Logging/Rueckwaertskompatibilitaet.
+    # WICHTIG: bewusst KARTEN-bezogen (Reader), NICHT nach dem Konto (UPN/Subject aus
+    # Get-EnrollmentIdentity) gefiltert. Bei Fremdkonto-Verlängerung baut die CA aus dem
+    # AD (Build-from-AD): das ausgestellte Zertifikat trägt die AD-UPN (z.B.
+    # adm-t1@contoso.com), nicht unbedingt den beim Antrag genutzten Term
+    # (adm-t1@contoso.local). Ein UPN-Vergleich fände dann nichts, und die Abfrage
+    # entfiele still. Die zu entfernenden Zertifikate werden im Dialog explizit
+    # aufgelistet - der Nutzer entscheidet. $UpnOrTerm dient nur dem Logging und der
+    # Kompatibilität der Aufrufer.
     param([string]$PcscName, [string]$UpnOrTerm)
     if (-not $PcscName) {
         Write-WizardLog -Message 'Aufräumen übersprungen: kein PC/SC-Kartenname bekannt (PcscName leer).' -Level Warn
@@ -2501,7 +2499,7 @@ function Invoke-RenewalCleanup {
     Write-WizardLog -Message "Aufräumen: behalte '$($keep.Subject)' (gültig bis $($keep.NotAfter.ToString('yyyy-MM-dd'))), $($old.Count) ältere(s) zum Entfernen." -Level Info
 
     # Auch Zertifikate, die nur auf der Karte liegen (noch nicht im Speicher), zählen mit -
-    # sonst tauchten sie erst beim nächsten Aufräumen auf, wenn CertPropSvc sie kopiert hat.
+    # sonst tauchen sie erst beim nächsten Aufräumen auf, wenn CertPropSvc sie kopiert hat.
     $list = ($old | ForEach-Object {
         $line = (T "- {0}`r`n   gültig bis {1}, Thumbprint {2}") -f $_.Subject, $_.NotAfter.ToString('yyyy-MM-dd'), $_.Thumbprint
         if ($_.InStore -eq $false) { $line += "`r`n   " + (T 'liegt auf der Karte, fehlt im Zertifikatsspeicher') }
@@ -2658,7 +2656,7 @@ function Invoke-ScenarioNextClick {
 
 #region LOG PANEL
 
-# Einklappbares Protokoll über der Fußleiste (vorher dauerhaft ~1/5 des Fensters).
+# Einklappbares Protokoll über der Fußleiste (standardmäßig zu, damit der Inhalt Platz hat).
 $logDrawer = New-Object System.Windows.Forms.Panel
 $logDrawer.Dock = 'Bottom'; $logDrawer.Height = 200
 $logDrawer.BackColor = $script:UI.Surface
@@ -2730,11 +2728,11 @@ $pnlStepsA.Dock = 'Fill'
 $tabPlanA.Controls.Add($pnlStepsA)
 
 # --- Schritt A1: Status ---
-# Frueherer "Status/Prüfung"-Schritt (pnlA1). Bewusst NICHT mehr im Ablauf: die
-# Umgebung wird bereits beim Start erkannt (Get-EnvironmentCapabilities), und dass das
-# Szenario auf der Startseite nicht ausgegraut ist, IST der Nachweis der Eignung - eine
-# zweite Prüfung hier waere redundant (und zeigte frueher sogar eine falsche
-# "Plan B"-Heuristikwarnung). Panel bleibt definiert, wird aber nie angezeigt.
+# "Status/Prüfung"-Schritt (pnlA1), bewusst NICHT im Ablauf: die Umgebung wird
+# bereits beim Start erkannt (Get-EnvironmentCapabilities), und dass das Szenario auf
+# der Startseite nicht ausgegraut ist, IST der Nachweis der Eignung - eine zweite
+# Prüfung hier wäre redundant (und ihre Join-Heuristik könnte fälschlich "Plan B"
+# anmahnen). Panel bleibt definiert, wird aber nie angezeigt.
 $pnlA1 = New-Object System.Windows.Forms.Panel
 $pnlA1.Dock = 'Fill'
 $pnlA1.Visible = $false
@@ -2817,7 +2815,7 @@ $lblCardHintA.ForeColor = [System.Drawing.Color]::ForestGreen
 $lblCardHintA.Font = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
 
 # Alles unterhalb des (bis zu zweizeiligen, fetten) Karten-Hinweises beginnt erst bei
-# Y 68 - vorher überdeckte das 44 px hohe Hinweislabel die Oberkante von
+# Y 68 - sonst überdeckt das 44 px hohe Hinweislabel die Oberkante von
 # "Zertifikatstemplate:".
 $lblTemplateA = New-WizardLabel -Text (T 'Zertifikatstemplate:') -X 20 -Y 68 -Width 300
 $cboTemplateA = New-Object System.Windows.Forms.ComboBox
@@ -2979,8 +2977,8 @@ function Invoke-PlanARetrieve {
                 Update-PlanASummary
             }
         } else {
-            # Vorher ohne jede Anzeige: abgerufen, aber nicht auf die Karte übernommen
-            # (z.B. PIN-Abfrage abgebrochen). Erneutes "Zertifikat abrufen" wiederholt es.
+            # Abgerufen, aber nicht auf die Karte übernommen (z.B. PIN-Abfrage
+            # abgebrochen) - sichtbar melden. Erneutes "Zertifikat abrufen" wiederholt es.
             $lblCertResultA.ForeColor = [System.Drawing.Color]::Firebrick
             $lblCertResultA.Text = ((T "Zertifikat wurde abgerufen ({0}), aber nicht auf die Smartcard übernommen (z.B. PIN-Abfrage abgebrochen) - 'Zertifikat abrufen' erneut klicken. Details siehe Log.") -f $recv.CerPath)
         }
@@ -3020,8 +3018,8 @@ function Get-CardValiditySummaryText {
     # Baut den Zusammenfassungstext für die Abschluss-Seite. Wenn der PC/SC-Kartenname
     # bekannt ist, werden ALLE Zertifikate DIESER Karte einzeln mit ihrer jeweiligen
     # Gültigkeit gelistet (die Karte selbst hat kein Ablaufdatum - die Zertifikate
-    # darauf schon, und ggf. mehrere mit unterschiedlichen Daten). Fallback: die
-    # bisherige term-basierte Suche im Zertifikatsspeicher.
+    # darauf schon, und ggf. mehrere mit unterschiedlichen Daten). Fallback:
+    # term-basierte Suche im Zertifikatsspeicher.
     param([string]$CardName, [string]$PcscName, [string]$MatchTerm)
 
     $certs = @()
@@ -3075,7 +3073,7 @@ $btnResetA.Add_Click({
         $tabPlanA.Visible = $false
         Show-ScenarioStep
     } else {
-        Show-PlanAStep -Index 0   # "VSC erstellen" (erster Schritt nach Entfall von Status)
+        Show-PlanAStep -Index 0   # "VSC erstellen" (erster Schritt)
     }
 })
 
@@ -3119,7 +3117,7 @@ function Update-PlanAStatus {
 }
 
 function Show-PlanAStep {
-    # Schritte (Status-/Prüfungsschritt entfernt - siehe Kommentar bei $pnlA1):
+    # Schritte:
     #   0 = VSC erstellen, 1 = Zertifikat anfordern, 2 = Zusammenfassung.
     param([int]$Index)
     $panels = @($pnlA2, $pnlA3, $pnlA4)
@@ -3973,8 +3971,8 @@ function Test-PlanBVirtualCard {
 function Test-PlanBDirect {
     # Direktweg (Antrag in der RDP-Sitzung) für fremde Konten - außer der Ausweichweg
     # CSR + Einreicher wurde gewählt. Physische Karten (z.B. YubiKey) gehen standardmäßig
-    # den Weg CSR + Einreicher: der Server bräuchte sonst ihren Kartentreiber (und der
-    # macht dort erfahrungsgemäß Ärger); direkt per RDP nur auf ausdrücklichen Wunsch.
+    # den Weg CSR + Einreicher: der Server bräuchte sonst ihren Kartentreiber (fehlt er,
+    # bindet Windows dort ggf. einen nur lesenden Treiber); direkt per RDP nur auf ausdrücklichen Wunsch.
     return [bool]($script:TargetAccount -and -not $script:PlanB_Fallback -and ((Test-PlanBVirtualCard) -or $script:PlanB_ForceDirect))
 }
 
@@ -4257,8 +4255,8 @@ function Show-VscPinChangeDialog {
 
 function Show-VscInventoryDialog {
     # "VSCs verwalten" (Szenario 04): oben die Karten, unten die Zertifikate der
-    # gewählten Karte; Aktionen jeweils direkt darunter. Selbsterklärend - die frühere
-    # Ablaufbeschreibung ("Tool: Inventar ... / Du: Auswählen und löschen") entfällt.
+    # gewählten Karte; Aktionen jeweils direkt darunter (selbsterklärend, ohne
+    # gesonderte Ablaufbeschreibung).
     # -UserView -OnlyInstanceId: Benutzeransicht im Simple-Modus - nur die EIGENE Karte,
     # nur PIN ändern + Zertifikat anzeigen (kein Löschen, keine Diagnosezeilen).
     param([System.Windows.Forms.Form]$Owner, [switch]$UserView, [string]$OnlyInstanceId)
@@ -4903,7 +4901,7 @@ function Show-SettingsDialog {
     $eaPanel.Controls.Add($btnRequestEa)
     # Wartende EA-Anträge (Manager-Genehmigung) abrufen - geht auch nach einem Neustart
     # des Wizards (der offene Antrag liegt im Windows-Antragsspeicher; die ID wird dann
-    # abgefragt). Vorher gab es hier nur "erneut beantragen" (= neuer Antrag).
+    # abgefragt), statt einen neuen Antrag stellen zu müssen.
     $btnRetrieveEa = New-Object System.Windows.Forms.Button
     $btnRetrieveEa.Text = (T 'Wartenden EA-Antrag abrufen...')
     $btnRetrieveEa.Size = New-Object System.Drawing.Size(240, 30)
@@ -5077,7 +5075,7 @@ function Show-SettingsDialog {
 
     $btnSaveConfig.Add_Click({
         # Vom bestehenden Stand ausgehen: Schlüssel, die dieser Dialog nicht kennt, bleiben
-        # erhalten (früher ging dabei z.B. OfflineTemplate verloren).
+        # erhalten (sonst gingen sie beim Speichern verloren).
         $newConfig = @{}
         if ($config) { foreach ($k in @($config.Keys)) { $newConfig[$k] = $config[$k] } }
         $newConfig['CAConfig']        = Get-TextBoxRealValue -TextBox $txtCfgCA
@@ -5115,11 +5113,11 @@ function Show-SettingsDialog {
 #endregion
 
 # ============================================================================
-#region GESTALTUNG DER SCHRITT-SEITEN (Redesign: Karten, Hinweisboxen, Buttons)
+#region GESTALTUNG DER SCHRITT-SEITEN (Karten, Hinweisboxen, Buttons)
 # ============================================================================
 # Zentral statt in jeder Seite: läuft einmal, nachdem alle Seiten gebaut sind.
 
-# Farbige Ergebnismeldungen -> getönte Hinweisboxen. Der bestehende Code setzt weiterhin
+# Farbige Ergebnismeldungen -> getönte Hinweisboxen. Der Seiten-Code setzt
 # nur ForeColor (ForestGreen/Firebrick/DarkOrange/Black) + Text; hier wird daraus die
 # passende Box (Hintergrund, Textfarbe, Innenabstand). Leerer Text = keine Box.
 function Update-StatusLook {
@@ -5194,9 +5192,9 @@ foreach ($l in @($lblCardHintA, $lblCsrInfoB, $lblRdpHintB)) {
 $lblCardHintA.Add_TextChanged({ Set-CardHintLook -Label $lblCardHintA -Active ([bool]$lblCardHintA.Text) })
 
 # Jede Schritt-Seite wird eine weiße Karte in Inhaltsgröße mit FLIESSLAYOUT:
-# Die Seiten sind historisch mit festen Pixel-Positionen gebaut (Breite 780 usw.) - das
-# schnitt bei schmalerem Fenster Text ab und liess große Leerflächen. Statt jede Seite
-# neu zu bauen, liest Initialize-PageReflow aus den ursprünglichen Positionen die ZEILEN
+# Die Seiten sind mit festen Pixel-Positionen gebaut (Breite 780 usw.) - ohne Reflow
+# würde bei schmalerem Fenster Text abgeschnitten und es blieben große Leerflächen.
+# Initialize-PageReflow liest daher aus den ursprünglichen Positionen die ZEILEN
 # (was nebeneinander steht, bleibt nebeneinander; Abstände zwischen Zeilen bleiben) und
 # Invoke-PageReflow ordnet sie bei jeder Größen-/Text-/Sichtbarkeitsänderung neu an:
 # Texte brechen in der verfügbaren Breite um und wachsen in die Höhe, breite Felder

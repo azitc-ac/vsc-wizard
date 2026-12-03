@@ -94,7 +94,7 @@ function Find-ReachableCA {
     # (LDAP-Discovery der Enterprise-CAs + RPC-Erreichbarkeitstest). Auf einem
     # CA-nahen, domänen-gebundenen Server (der Zweck dieses Tools) funktioniert
     # serverloses LDAP-Binding von selbst - der -Server-Parameter bleibt nur für
-    # Sonderfaelle erhalten, die GUI bietet ihn nicht mehr an (schlägt die
+    # Sonderfaelle erhalten, die GUI bietet ihn nicht an (schlägt die
     # Erkennung fehl, wird der CA-Konfigurationsstring manuell eingetragen).
     param([string]$Server, [int]$TimeoutSeconds = 8)
 
@@ -307,8 +307,8 @@ function Add-CaRow {
 }
 
 # Bewusst KEIN Domänen-Feld: dieses Tool läuft auf einem domänen-gebundenen,
-# CA-nahen Server, wo serverloses LDAP-Binding von selbst funktioniert. Die
-# fruehere UPN-Vorbefüllung war zudem irreführend, da der UPN-Suffix (z.B. der
+# CA-nahen Server, wo serverloses LDAP-Binding von selbst funktioniert. Eine
+# Vorbefüllung aus dem UPN wäre zudem irreführend, da der UPN-Suffix (z.B. der
 # Entra-Mandant) nichts mit dem AD-DNS-Namen zu tun haben muss.
 $txtCA = New-Object System.Windows.Forms.TextBox
 Add-CaRow -LabelText 'CA-Konfigurationsstring:' -Control $txtCA
@@ -463,10 +463,10 @@ function ConvertTo-CleanPemCertificate {
     # Erzeugt aus einer Zertifikatsdatei GARANTIERT ein sauberes, EINFACH umschlossenes
     # PEM (-----BEGIN CERTIFICATE----- ... -----END CERTIFICATE-----).
     #
-    # WICHTIG (das war der Bug): 'certreq -submit' schreibt certnew.cer bereits als PEM.
+    # WICHTIG: 'certreq -submit' schreibt certnew.cer bereits als PEM.
     # Ein nachgelagertes 'certutil -encode' base64-kodiert diese bereits-PEM-Datei ALS
     # GANZES und legt ein ZWEITES BEGIN/END drumherum - beim Decoden kommt innen nochmal
-    # ein BEGIN/END heraus, und Windows lehnt das CER ab. Deshalb NICHT mehr -encode,
+    # ein BEGIN/END heraus, und Windows lehnt das CER ab. Deshalb KEIN -encode,
     # sondern das Zertifikat laden und den DER-Inhalt selbst sauber umschliessen.
     param([Parameter(Mandatory)][string]$CerPath)
     try {
@@ -494,8 +494,8 @@ function Complete-Submission {
             $txtResult.Text = $clean
             Write-Status 'Zertifikat aufbereitet (sauberes PEM, einfach umschlossen).'
         } else {
-            # Notfall-Fallback: Rohinhalt zeigen. Falls doppelt umschlossen (altes
-            # Verhalten / Fremddatei), den INNEREN BEGIN/END-Block extrahieren.
+            # Notfall-Fallback: Rohinhalt zeigen. Falls doppelt umschlossen (z.B. eine
+            # zusätzlich mit 'certutil -encode' kodierte Datei), den INNEREN BEGIN/END-Block extrahieren.
             $raw = Get-Content -Path $CerPath -Raw
             $certBlocks = [regex]::Matches($raw, '(?s)-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----')
             if ($certBlocks.Count -gt 0) {

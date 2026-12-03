@@ -5,7 +5,7 @@
 // (VscWizard.Core.psm1) zur Laufzeit mit dem csc.exe des .NET Framework zu einer
 // /target:winexe-Anwendung kompiliert und eleviert gestartet.
 //
-// Warum eine kompilierte Fenster-Exe statt des frueheren powershell.exe-Skripts:
+// Warum eine kompilierte Fenster-Exe statt eines powershell.exe-Skripts:
 //   - powershell.exe ist eine Konsolenanwendung - beim elevierten Start erscheint
 //     zwangslaeufig ein (leeres) Konsolenfenster neben dem PIN-Dialog. Eine
 //     winexe hat gar kein Konsolenfenster; es erscheint ausschliesslich der Dialog.

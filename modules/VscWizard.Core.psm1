@@ -21,9 +21,9 @@ $script:CoreModuleDir = if ($PSScriptRoot) { $PSScriptRoot } elseif ($env:VSCWIZ
 # (Import-PowerShellDataFile fehlt dann, config.psd1 wird nie geladen), sondern auch
 # Microsoft.PowerShell.Security: dessen falsch geladene Variante registriert das
 # "Cert:"-Laufwerk nicht, wodurch Get-ChildItem Cert:\CurrentUser\My mit "Ein Laufwerk
-# mit dem Namen 'Cert' ist nicht vorhanden" fehlschlägt - auf echter Hardware
-# reproduziert, dadurch zeigte das Smartcard-Inventar trotz vorhandener Zertifikate
-# konsequent 0 Einträge. Fix: die nativen Module explizit über den vollen Pfad laden
+# mit dem Namen 'Cert' ist nicht vorhanden" fehlschlägt - das Smartcard-Inventar
+# zeigte dann trotz vorhandener Zertifikate 0 Einträge. Deshalb werden die nativen
+# Module explizit über den vollen Pfad geladen
 # (umgeht die PSModulePath-Suche) - für jedes eingebaute Modul, von dem dieses Skript
 # abhängt.
 foreach ($nativeModuleName in @('Microsoft.PowerShell.Utility', 'Microsoft.PowerShell.Security', 'Microsoft.PowerShell.Management')) {
@@ -186,7 +186,7 @@ $script:EnStrings = @{}
 function Import-VscStringTable {
     # Übersetzungstabelle (psd1: @{ 'Deutsch' = 'English' }) laden. NICHT per
     # Import-PowerShellDataFile: das lehnt Hashtables mit mehr als 500 Schlüsseln als
-    # "dynamischen Ausdruck" ab - der Wizard fiel dann still auf Deutsch zurück. Hier
+    # "dynamischen Ausdruck" ab - der Wizard fiele dann still auf Deutsch zurück. Hier
     # wird die Datei nur geparst; jeder Schlüssel und Wert muss eine String-Konstante
     # sein (kein Code wird ausgeführt), sonst Fehler.
     param([Parameter(Mandatory)][string]$Path)
@@ -241,7 +241,7 @@ if ($env:VSCWIZARD_UILANG) { Set-WizardLanguage -Language $env:VSCWIZARD_UILANG 
 # Prozesse) melden sich hier selbst als "beschäftigt". Die GUI registriert einmalig
 # ihre Banner-Funktionen (Register-WizardBusyHook) - dadurch erscheint Wartecursor +
 # Banner AUTOMATISCH, egal von welcher GUI-Stelle aus eine langsame Funktion aufgerufen
-# wird (vorher musste jede Aufrufstelle selbst daran denken, und einige fehlten). In
+# wird, ohne dass jede Aufrufstelle selbst daran denken muss. In
 # Hintergrund-Jobs ist kein Hook registriert -> reine No-ops.
 function Register-WizardBusyHook {
     param([scriptblock]$Enter, [scriptblock]$Exit)
@@ -271,7 +271,7 @@ function Test-IsElevated {
 
 $script:ForegroundHelperReady = $false
 function Initialize-ForegroundHelper {
-    # Einmalig kompiliert; schlägt das fehl, laufen externe Aufrufe wie bisher (ohne Hilfe).
+    # Einmalig kompiliert; schlägt das fehl, laufen externe Aufrufe ohne diese Hilfe weiter.
     if ($script:ForegroundHelperReady -or $script:ForegroundHelperFailed) { return }
     try {
         if (-not ('VscWizardForeground' -as [type])) {
@@ -372,7 +372,7 @@ function Invoke-ExternalCommand {
     Enter-WizardBusy -Text ((T '{0} läuft...') -f [System.IO.Path]::GetFileNameWithoutExtension($FilePath))
     try {
         # PIN-/Sicherheitsdialoge gehören dem Kindprozess bzw. CredentialUIBroker - die
-        # Windows-Fokussperre ließ sie je nach Timing HINTER dem Wizard erscheinen. Der
+        # Windows-Fokussperre lässt sie sonst je nach Timing HINTER dem Wizard erscheinen. Der
         # Wizard (nach dem Klick im Vordergrund) gibt den Vordergrund frei und holt solche
         # Dialoge beim Warten aktiv nach vorn (siehe VscWizardForeground).
         if ($script:ForegroundHelperReady) { [VscWizardForeground]::AllowAny() }
@@ -399,7 +399,7 @@ function Invoke-ExternalCommand {
             try { $proc.Kill() } catch { }
             if (-not $Silent) { Write-WizardLog -Message "$FilePath $quotedArgs (Zeitüberschreitung nach $TimeoutSeconds s)" -Level Error }
             # Bis zum Kill bereits geschriebene Ausgabe separat mitgeben (StdOut bleibt
-            # leer wie bisher) - z.B. für Sammel-Lookups, die abgeschlossene Teile nutzen.
+            # leer) - z.B. für Sammel-Lookups, die abgeschlossene Teile nutzen.
             $partial = ''
             try { if ($stdoutTask.Wait(2000)) { $partial = $stdoutTask.Result } } catch { }
             return [pscustomobject]@{ ExitCode = -1; StdOut = ''; StdErr = 'Timeout'; Success = $false; PartialStdOut = $partial }
@@ -430,7 +430,7 @@ function Test-TpmReadiness {
     # EINZIGE Quelle der TPM-Wahrheit fuer den ganzen Wizard (Startseiten-Banner UND
     # Plan-A-Status greifen hierauf zu) - damit die Erkennung NICHT nur an einer Stelle
     # korrekt ist. Ergebnis pro Sitzung gecacht (das TPM ändert sich zur Laufzeit nicht;
-    # die Erkennung kostete ohne Elevation bis zu ~10 s).
+    # die Erkennung kann ohne Elevation bis zu ~10 s dauern).
     if (-not $script:TpmReadinessCache) {
         Enter-WizardBusy -Text 'Prüfe TPM...'
         try { $script:TpmReadinessCache = Get-TpmReadinessUncached } finally { Exit-WizardBusy }
@@ -988,7 +988,7 @@ function Get-EnvironmentCapabilities {
 
     # TPM-Werte kommen direkt aus Test-TpmReadiness - dort steckt die Ground-Truth-Logik
     # (inkl. "VSC vorhanden -> TPM vorhanden"), sodass Banner und Plan-A-Status identisch
-    # und korrekt sind (keine doppelte, driftende Logik mehr).
+    # und korrekt sind (keine doppelte Logik, die auseinanderlaufen könnte).
     return [pscustomobject]@{
         JoinMode     = $join.Mode
         Domain       = $join.Domain
@@ -1402,8 +1402,8 @@ function Get-VirtualSmartCardReaders {
     # Performance: EINE WMI-Abfrage (Win32_PnPEntity liefert nur vorhandene Geräte) für
     # Lesegeräte UND Karten-Kindknoten, Zuordnung über den ParentIdPrefix des Lesegeräts
     # aus der Registry (Kind-Instanz = "<ParentIdPrefix>&MICROSOFT_VIRTUAL_SMART_CARD_N_...").
-    # Früher: Get-PnpDeviceProperty einzeln je Lesegerät (~0,65 s pro Gerät, bei 6
-    # Lesegeräten ~5 s - und das bei jedem Aufruf).
+    # Get-PnpDeviceProperty einzeln je Lesegerät wäre deutlich langsamer (~0,65 s pro
+    # Gerät, bei jedem Aufruf).
     Enter-WizardBusy -Text 'Lese Smartcard-Lesegeräte...'
     try {
         $devices = @(Get-CimInstance -ClassName Win32_PnPEntity -Filter "PNPClass='SmartCardReader' OR PNPClass='SmartCard'" -ErrorAction Stop)
@@ -1771,7 +1771,7 @@ function Test-MfaHintEnabled {
 }
 
 function Get-SmartCardTargets {
-    # EINE Kartenliste für alle Stellen, die bisher nur VSCs kannten: virtuelle Smartcards
+    # EINE Kartenliste für alle Stellen, die Zielkarten anbieten: virtuelle Smartcards
     # (Kind = Virtual) + - wenn erlaubt - geeignete andere Karten (Kind = Physical, mit
     # PcscName = Lesegerät, das Windows im Kartenauswahl-Dialog zeigt). -IncludeUnusable
     # liefert auch ungeeignete Karten (mit Grund), z.B. für Hinweise im Auswahldialog.
@@ -1833,19 +1833,18 @@ function Get-SmartCardCertificateInfo {
     #      Provider über .CspKeyContainerInfo wie bei Weg 1) - beide Faelle werden
     #      hier unterschieden, da ein direkter .Key-Zugriff auf einem
     #      RSACryptoServiceProvider-Objekt schlicht $null liefert (kein Fehler, aber
-    #      auch kein Ergebnis - das war der Grund, warum bisher gar keine Zertifikate
-    #      gefunden wurden).
+    #      auch kein Ergebnis - ohne diese Unterscheidung würden keine Zertifikate
+    #      gefunden).
     #      WICHTIG: GetRSAPrivateKey() ist in .NET eine C#-Extension-Method
     #      (RSACertificateExtensions), keine Instanzmethode - PowerShells Dot-Notation
     #      ($Certificate.GetRSAPrivateKey()) löst Extension-Methods NICHT auf und
     #      wirft "does not contain a method named 'GetRSAPrivateKey'". Muss deshalb
-    #      als statischer Aufruf erfolgen (siehe unten) - das war der eigentliche
-    #      Grund, warum auf echten CNG-Zertifikaten (der Normalfall auf aktuellen
-    #      Windows-Versionen) bislang GAR KEINE Zertifikate erkannt wurden.
+    #      als statischer Aufruf erfolgen (siehe unten) - sonst würden CNG-Zertifikate
+    #      (der Normalfall auf aktuellen Windows-Versionen) gar nicht erkannt.
     #      Reader-Zuordnung für CNG/KSP-Schlüssel: über die NCrypt-Property
     #      "SmartCardReader" (der korrekte Name OHNE Leerzeichen - "Smart Card Reader"
-    #      MIT Leerzeichen liefert NTE_NOT_SUPPORTED, das war urspruenglich der
-    #      Trugschluss "Reader nicht ermittelbar"). Liefert den PC/SC-Namen
+    #      MIT Leerzeichen liefert NTE_NOT_SUPPORTED, der Reader wirkt dann
+    #      fälschlich "nicht ermittelbar"). Liefert den PC/SC-Namen
     #      ("Microsoft Virtual Smart Card N"), der über Get-VirtualSmartCardReaders
     #      (PcscName) dem PnP-Lesegerät zugeordnet wird.
     # HardwareDevice (falls ermittelbar) ist ein zusätzliches, von der Provider-Namen-
@@ -1918,9 +1917,9 @@ function Get-SmartCardCngProviderInfo {
 
 function Get-SmartCardCngProviderInfoBatch {
     # Liefert eine Hashtable Thumbprint -> Info-Objekt (Provider/Reader/IsHardware/
-    # Container/DetectionError/TimedOut) für MEHRERE Zertifikate in EINEM Kindprozess.
-    # Früher: ein powershell.exe-Start pro Zertifikat (~1 s je Stück, bei 17
-    # Zertifikaten ~18 s ohne Rückmeldung). Hängt der Sammelprozess an einem
+    # Container/DetectionError/TimedOut) für MEHRERE Zertifikate in EINEM Kindprozess
+    # (ein powershell.exe-Start pro Zertifikat kostet ~1 s je Stück und summiert sich
+    # bei vielen Zertifikaten zu langen Wartezeiten). Hängt der Sammelprozess an einem
     # verwaisten Zertifikat (siehe unten), werden die bis dahin abgeschlossenen
     # Ergebnisse übernommen und NUR die fehlenden einzeln (mit eigenem Timeout)
     # nachgeholt - der Hänger-Schutz bleibt also vollständig erhalten.
@@ -1929,10 +1928,10 @@ function Get-SmartCardCngProviderInfoBatch {
     # kann bei einem Zertifikat, dessen zugehörige virtuelle Smartcard bereits
     # gelöscht wurde (Schlüsselcontainer verweist auf eine nicht mehr vorhandene
     # Karte), UNBEGRENZT blockieren - Windows' Smartcard-Ressourcenverwaltung wartet
-    # in diesem Fall auf das (nie kommende) Einstecken der Karte. Auf echter Hardware
-    # reproduziert: virtuelle Smartcard gelöscht, zugehöriges Zertifikat blieb im
-    # Speicher, GetRSAPrivateKey() hängt beim nächsten Aufruf fest und blockiert
-    # damit den GESAMTEN Wizard (Inventar-Dialog öffnet sich nie). Deshalb NIE direkt
+    # in diesem Fall auf das (nie kommende) Einstecken der Karte. Typischer Fall:
+    # virtuelle Smartcard gelöscht, zugehöriges Zertifikat bleibt im Speicher,
+    # GetRSAPrivateKey() hängt beim nächsten Aufruf fest und würde damit den GESAMTEN
+    # Wizard blockieren (Inventar-Dialog öffnet sich nie). Deshalb NIE direkt
     # im GUI-Prozess aufrufen - stattdessen in einem separaten, per Timeout zwangs-
     # beendbaren Prozess (Invoke-ExternalCommand tötet den Prozess zuverlässig bei
     # Zeitüberschreitung, im Gegensatz zu einem im selben Prozess hängenden Thread).
@@ -1971,7 +1970,7 @@ function Get-SmartCardCngProviderInfoBatch {
     if ($pending.Count -eq 0 -and -not $CardCertificates) { return $results }
 
     # Dieses Skript läuft als EIGENER Prozess (siehe unten) und importiert Core.psm1
-    # deshalb NICHT - braucht den nativen-Module-Fix vom Kopf dieser Datei also
+    # deshalb NICHT - braucht das explizite Laden der nativen Module (Kopf dieser Datei) also
     # eigenständig, sonst fehlt in genau diesem Kindprozess das "Cert:"-Laufwerk
     # (gleiche Ursache wie beim Hauptprozess, siehe Kommentar oben in dieser Datei).
     # Immer neu schreiben (nicht nur bei Nichtvorhandensein) - sonst würde eine
@@ -1992,12 +1991,11 @@ foreach ($nativeModuleName in @('Microsoft.PowerShell.Utility', 'Microsoft.Power
         Import-Module $nativeModulePath -Force -ErrorAction SilentlyContinue
     }
 }
-# Zuordnung Zertifikat -> Karte OHNE den privaten Schlüssel zu öffnen: früher
-# GetRSAPrivateKey() je Zertifikat - bei einem Zertifikat, dessen Karte fehlt (gelöschte/
-# neu angelegte VSC), zeigte Windows "Smartcard auswählen" und wartete, bis der Hänger-
-# Schutz den Prozess beendete (Dialog blitzte auf, seit die Dialoge nach vorn geholt
-# werden). Jetzt: Schlüssel-VERWEIS aus dem Zertifikat (CERT_KEY_PROV_INFO) + stille
-# Container-Liste jeder eingesteckten Karte (NCryptEnumKeys, NCRYPT_SILENT_FLAG).
+# Zuordnung Zertifikat -> Karte OHNE den privaten Schlüssel zu öffnen: GetRSAPrivateKey()
+# würde bei einem Zertifikat, dessen Karte fehlt (gelöschte/neu angelegte VSC), den
+# Windows-Dialog "Smartcard auswählen" zeigen und warten, bis der Hänger-Schutz den
+# Prozess beendet. Stattdessen: Schlüssel-VERWEIS aus dem Zertifikat (CERT_KEY_PROV_INFO)
+# + stille Container-Liste jeder eingesteckten Karte (NCryptEnumKeys, NCRYPT_SILENT_FLAG).
 Add-Type -TypeDefinition @"
 using System;
 using System.Collections.Generic;
@@ -2675,8 +2673,8 @@ function Receive-PendingCertificate {
 
 function Get-CertReqRequestId {
     # Request-ID aus der certreq-Ausgabe. Die Beschriftung ist LOKALISIERT
-    # (EN "RequestId: 932", DE "Anforderungs-ID: 932") - früher wurde nur die englische
-    # erkannt; auf deutschem Windows blieb die ID leer und "Zertifikat abrufen" tat
+    # (EN "RequestId: 932", DE "Anforderungs-ID: 932") - beide müssen erkannt werden,
+    # sonst bleibt die ID auf deutschem Windows leer und "Zertifikat abrufen" tut
     # nichts. Fallback sprachunabhängig: erste Zeile der Form "<Beschriftung>: <Zahl>".
     param([string]$Output)
     if ("$Output" -match '(?im)^\s*(?:RequestId|Request ID|Anforderungs-ID)\s*:\s*"?(\d+)') { return $Matches[1] }
@@ -2692,7 +2690,7 @@ function Test-CertReqPending {
 }
 
 function Get-PendingApprovalHint {
-    # Was bei einem wartenden Antrag zu tun ist - vorher stand das nirgends.
+    # Was bei einem wartenden Antrag zu tun ist (Hinweistext für Log und Oberfläche).
     param(
         [string]$RequestId,
         # Für Stellen ohne "Zertifikat abrufen"-Button (z.B. EA-Dialog).
@@ -2723,7 +2721,7 @@ function Complete-CertificateEnrollment {
     }
 
     # Still ausführen und selbst protokollieren: certreq schreibt bei CRYPT_E_NOT_FOUND
-    # seine komplette Syntax-Hilfe + Fehlertext - das wirkte wie ein harter Fehler,
+    # seine komplette Syntax-Hilfe + Fehlertext - das wirkt wie ein harter Fehler,
     # obwohl direkt danach der Ersatzweg greift. Rohausgabe nur, wenn am Ende nichts half.
     Write-WizardLog -Message "certreq.exe -accept $CerPath" -Level Command
     $result = Invoke-ExternalCommand -FilePath 'certreq.exe' -ArgumentList @('-accept', $CerPath) -Silent
@@ -3110,7 +3108,7 @@ function New-VscRandomPin {
 }
 
 function Get-VscUserCardName {
-    # "VSC-<Benutzername>" aus der SID (CONTOSO\alex -> VSC-alex, AzureAD\Max -> VSC-Max).
+    # "VSC-<Benutzername>" aus der SID (CONTOSO\mmuster -> VSC-mmuster, AzureAD\Max -> VSC-Max).
     # Namenskollision mit einer fremden Karte -> Suffix -2, -3, ...
     param([Parameter(Mandatory)][string]$Sid, $Config, [string[]]$ExistingNames = @())
     $prefix = if ($Config -and $Config.VscNamePrefix) { $Config.VscNamePrefix } else { 'VSC-' }
