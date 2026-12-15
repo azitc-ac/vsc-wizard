@@ -112,6 +112,12 @@ nächsten Anmeldung.
    - „Später erinnern“ aktiv,
    - Konfiguration unvollständig.
 
+   Beim Anmelden sind Smartcard-Dienst, Karte und Zertifikatsspeicher oft noch nicht
+   bereit. „Keine eingerichtete Karte“ gilt deshalb erst, wenn die Suche bis zu 45 s lang
+   (alle 5 s) leer blieb; beim ersten Treffer endet sie sofort. Das Fenster ist bis zur
+   Entscheidung unsichtbar und schließt sich still, wenn die Startseite die eigene Karte
+   als eingerichtet erkennt (Zertifikat mehr als 30 Tage gültig).
+
    Der Grund steht im Tagesprotokoll des Benutzers.
 2. Sonst erscheint **„Smartcard einrichten“**: Hinweis, dass die persönliche Karte
    `VSC-<Benutzername>` angelegt wird (bzw. die vorhandene eigene Karte verwendet wird).

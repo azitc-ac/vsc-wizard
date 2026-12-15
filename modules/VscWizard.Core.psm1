@@ -3448,39 +3448,72 @@ function Set-VscSnooze {
     New-ItemProperty -Path $key -Name 'SnoozeUntil' -Value ((Get-Date).AddHours($Hours).ToString('o', [Globalization.CultureInfo]::InvariantCulture)) -PropertyType String -Force | Out-Null
 }
 
-function Test-VscAutoStartNeeded {
-    # -AutoStart (Anmelde-Aufgabe): nur öffnen, wenn es etwas zu tun gibt. Rückgabe
-    # [pscustomobject]@{ Needed; Reason }.
-    param($Config)
-    if (-not $Config -or [string]::IsNullOrWhiteSpace($Config.CAConfig) -or [string]::IsNullOrWhiteSpace($Config.Template)) { return [pscustomobject]@{ Needed = $false; Reason = 'Konfiguration unvollständig (CAConfig/Template)' } }
-    $snooze = Get-VscSnoozeUntil
-    if ($snooze -and $snooze -gt (Get-Date)) { return [pscustomobject]@{ Needed = $false; Reason = "zurückgestellt bis $($snooze.ToString('yyyy-MM-dd HH:mm'))" } }
-    # Eingerichtet = gültiges Smartcard-Anmeldezertifikat, dessen Schlüssel auf einer
-    # SMARTCARD liegt und das auf das EIGENE Konto lautet (egal ob per Variante 1, 2 oder
-    # normalem Wizard). NICHT mitzählen: Windows-Hello-Zertifikate (Passport-KSP, gleicher
-    # Verwendungszweck) und Karten, die man für ANDERE Konten ausgestellt hat (liegen auch
-    # im eigenen Speicher). Läuft es in < 30 Tagen ab, öffnet sich der Assistent wieder
-    # -> Verlängerung auf derselben Karte.
+function Find-VscOwnSmartCardCert {
+    # Sucht ein gültiges Smartcard-Anmeldezertifikat des EIGENEN Kontos, dessen Schlüssel
+    # auf einer SMARTCARD liegt (egal ob per Variante 1, 2 oder normalem Wizard). NICHT
+    # mitzählen: Windows-Hello-Zertifikate (Passport-KSP, gleicher Verwendungszweck) und
+    # Karten, die man für ANDERE Konten ausgestellt hat (liegen auch im eigenen Speicher).
+    # Läuft es in < 30 Tagen ab, zählt es nicht -> der Assistent öffnet sich wieder
+    # (Verlängerung auf derselben Karte). Rückgabe: $null oder @{ Upn; Subject; NotAfter }.
+    param(
+        # Beim Anmelden ist die Anbieter-Abfrage (eigener Kindprozess) langsamer als später;
+        # ein zu knapper Timeout würde das Zertifikat fälschlich als "keine Karte" werten.
+        [int]$ProviderTimeoutSeconds = 10
+    )
     $cands = @(Get-ChildItem Cert:\CurrentUser\My -ErrorAction SilentlyContinue | Where-Object {
         $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date).AddDays(30) -and ($_.EnhancedKeyUsageList | Where-Object { $_.ObjectId -eq '1.3.6.1.4.1.311.20.2.2' })
     })
-    if ($cands.Count -gt 0) {
-        $myUpn = Get-CurrentUpn
-        $info = Get-SmartCardCngProviderInfoBatch -Thumbprint @($cands | ForEach-Object { $_.Thumbprint })
-        foreach ($c in ($cands | Sort-Object NotAfter -Descending)) {
-            $i = $info[$c.Thumbprint]
-            if (-not ($i -and "$($i.Provider)" -match 'Smart Card')) { continue }
-            $upn = $null
-            $san = $c.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.17' } | Select-Object -First 1
-            if ($san -and $san.Format($true) -match '([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})') { $upn = $Matches[1] }
-            if ($myUpn -and $upn -and $upn -ne $myUpn) { continue }
-            return [pscustomobject]@{ Needed = $false; Reason = "bereits eingerichtet ($(if ($upn) { $upn } else { $c.Subject }), gültig bis $($c.NotAfter.ToString('yyyy-MM-dd')))" }
-        }
+    if ($cands.Count -eq 0) { return $null }
+    $myUpn = Get-CurrentUpn
+    $info = Get-SmartCardCngProviderInfoBatch -Thumbprint @($cands | ForEach-Object { $_.Thumbprint }) -TimeoutSeconds $ProviderTimeoutSeconds
+    foreach ($c in ($cands | Sort-Object NotAfter -Descending)) {
+        $i = $info[$c.Thumbprint]
+        if (-not ($i -and "$($i.Provider)" -match 'Smart Card')) { continue }
+        $upn = $null
+        $san = $c.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.17' } | Select-Object -First 1
+        if ($san -and $san.Format($true) -match '([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})') { $upn = $Matches[1] }
+        if ($myUpn -and $upn -and $upn -ne $myUpn) { continue }
+        return [pscustomobject]@{ Upn = $upn; Subject = $c.Subject; NotAfter = $c.NotAfter }
     }
-    $tgt = $false
-    try { $tgt = ((& klist 2>$null) -join "`n") -match 'krbtgt/' } catch { }
-    if (-not $tgt) { return [pscustomobject]@{ Needed = $false; Reason = 'kein On-Prem-Kerberos-Ticket (kein Hybrid-Konto oder gerade keine Verbindung zum AD)' } }
-    return [pscustomobject]@{ Needed = $true; Reason = '' }
+    return $null
+}
+
+function Test-VscAutoStartNeeded {
+    # -AutoStart (Anmelde-Aufgabe): nur öffnen, wenn es etwas zu tun gibt. Rückgabe
+    # [pscustomobject]@{ Needed; Reason; Attempts }.
+    #
+    # Beim Anmelden sind Smartcard-Dienst, TPM-Karte und der Zertifikatsspeicher oft noch
+    # nicht bereit (CertPropSvc kopiert Karten-Zertifikate erst verzögert in den
+    # Benutzerspeicher). "Keine eingerichtete Karte gefunden" ist daher erst nach einer
+    # Wartezeit belastbar: bis $MaxWaitSeconds wird alle $IntervalSeconds neu gesucht und
+    # beim ersten Treffer sofort beendet. Der Assistent öffnet sich nur, wenn die Suche
+    # bis zum Schluss leer blieb. Die Prüfpunkte sind als Skriptblöcke austauschbar (Tests).
+    param(
+        $Config,
+        [int]$MaxWaitSeconds = 45,
+        [int]$IntervalSeconds = 5,
+        [scriptblock]$FindCard = { Find-VscOwnSmartCardCert },
+        [scriptblock]$TicketTest = { try { ((& klist 2>$null) -join "`n") -match 'krbtgt/' } catch { $false } }
+    )
+    if (-not $Config -or [string]::IsNullOrWhiteSpace($Config.CAConfig) -or [string]::IsNullOrWhiteSpace($Config.Template)) { return [pscustomobject]@{ Needed = $false; Reason = 'Konfiguration unvollständig (CAConfig/Template)'; Attempts = 0 } }
+    $snooze = Get-VscSnoozeUntil
+    if ($snooze -and $snooze -gt (Get-Date)) { return [pscustomobject]@{ Needed = $false; Reason = "zurückgestellt bis $($snooze.ToString('yyyy-MM-dd HH:mm'))"; Attempts = 0 } }
+    $started = Get-Date
+    $deadline = $started.AddSeconds([Math]::Max(0, $MaxWaitSeconds))
+    $attempts = 0
+    while ($true) {
+        $attempts++
+        $hit = & $FindCard
+        if ($hit) {
+            $what = if ($hit.Upn) { $hit.Upn } else { $hit.Subject }
+            return [pscustomobject]@{ Needed = $false; Reason = "bereits eingerichtet ($what, gültig bis $($hit.NotAfter.ToString('yyyy-MM-dd')); Versuch $attempts)"; Attempts = $attempts }
+        }
+        if ((Get-Date).AddSeconds($IntervalSeconds) -gt $deadline) { break }
+        Start-Sleep -Seconds $IntervalSeconds
+    }
+    $waited = [int]((Get-Date) - $started).TotalSeconds
+    if (-not [bool](& $TicketTest)) { return [pscustomobject]@{ Needed = $false; Reason = 'kein On-Prem-Kerberos-Ticket (kein Hybrid-Konto oder gerade keine Verbindung zum AD)'; Attempts = $attempts } }
+    return [pscustomobject]@{ Needed = $true; Reason = "keine eingerichtete Karte gefunden ($attempts Versuche in $waited s)"; Attempts = $attempts }
 }
 
 function Set-VscEnrollMarker {

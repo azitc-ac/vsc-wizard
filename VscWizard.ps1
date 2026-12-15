@@ -36,6 +36,7 @@ param(
 )
 
 $script:SimpleMode = [bool]($Simple -or $AutoStart)
+$script:AutoStartMode = [bool]$AutoStart   # Anmelde-Aufgabe: Fenster bleibt unsichtbar, bis feststeht, dass etwas zu tun ist
 $script:HeadlessMode = [bool]($Provision -or $Install -or $Uninstall -or $ProcessRequests)
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -409,7 +410,7 @@ if ($AutoStart) {
     try { Initialize-WizardLog -LogBox $null } catch { }
     $need = Test-VscAutoStartNeeded -Config $config
     if (-not $need.Needed) { Write-WizardLog -Message "Autostart: nichts zu tun - $($need.Reason). (Prozess: $([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture))" -Level Info; exit 0 }
-    Write-WizardLog -Message 'Autostart: Einrichtung nötig - Assistent wird geöffnet.' -Level Info
+    Write-WizardLog -Message "Autostart: Einrichtung nötig - Assistent wird geöffnet. ($($need.Reason))" -Level Info
 }
 
 Update-Splash -Text (T 'Oberfläche wird aufgebaut...') -Percent 55
@@ -5690,7 +5691,28 @@ if ($script:SimpleMode) {
     # hier nur Ballast.
     $btnOpenSettings.Visible = $false
     $pnlDevice.Visible = $false
-    $form.Add_Shown({ Show-SimpleStart })
+    if ($script:AutoStartMode) { $form.Opacity = 0; $form.ShowInTaskbar = $false }
+    $form.Add_Shown({
+        $keepHidden = $false
+        try {
+            Show-SimpleStart
+            if ($script:AutoStartMode) {
+                # Zweite Absicherung der Anmelde-Aufgabe: stellt die Startseite fest, dass die
+                # eigene Karte schon eingerichtet ist (und nicht bald abläuft), gibt es nichts
+                # zu tun - Fenster schließen, ohne dass es je sichtbar war.
+                $st = $script:SimpleCardState
+                $done = [bool]($script:SimpleCard -and $st -and $st.State -eq 'Own' -and -not $script:SimpleNotice -and
+                    ((-not $st.Entry.NotAfter) -or $st.Entry.NotAfter -gt (Get-Date).AddDays(30)))
+                if ($done) {
+                    Write-WizardLog -Message 'Autostart: Karte ist bereits eingerichtet - nichts zu tun, Fenster wird nicht angezeigt.' -Level Info
+                    $keepHidden = $true
+                    Close-WizardWindow
+                }
+            }
+        } finally {
+            if (-not $keepHidden) { $form.Opacity = 1; $form.ShowInTaskbar = $true }
+        }
+    })
 } elseif ($configIncomplete) {
     # Erst öffnen, sobald das Hauptfenster tatsächlich angezeigt wird (Shown-Event) -
     # ein modaler Dialog mit -Owner vor dem ersten Show() des Owners führt sonst zu
